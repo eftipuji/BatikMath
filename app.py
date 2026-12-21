@@ -143,21 +143,33 @@ REMEDIAL = {
 }
 
 # ---------- Foto halaman awal ----------
-FOTO = Path(__file__).parent / "jlamprang.jpg"
+def cari_foto(kata):
+    """File gambar yang namanya memuat kata tersebut, di folder app.py atau subfoldernya."""
+    return next((f for f in sorted(Path(__file__).parent.rglob("*"))
+                 if kata in f.name.lower() and f.suffix.lower() in (".jpg", ".jpeg", ".png")), None)
+
+
+FOTO = {nama: cari_foto(nama.lower()) for nama in ("Jlamprang", "Buketan")}
+
+
+def latar(f):
+    jenis = "png" if f.suffix.lower() == ".png" else "jpeg"
+    return f"url(data:image/{jenis};base64,{base64.b64encode(f.read_bytes()).decode()})"
 
 
 def halaman_awal():
-    if not FOTO.exists():
-        hero("BatikMath", "Jelajahi transformasi geometri lewat motif batik Pekalongan.")
-        return
-    data = base64.b64encode(FOTO.read_bytes()).decode()
-    st.markdown(f"""<div style="min-height:360px; display:flex; align-items:center; justify-content:center;
-      padding:20px; border-radius:24px; border:6px solid {MALAM}; margin-bottom:18px;
-      background:url(data:image/jpeg;base64,{data}) center/cover;">
-      <div style="background:rgba(31,58,104,.92); color:white; text-align:center; padding:20px 32px;
-      border-radius:20px;"><h1 style="color:white; margin:0; padding:0;">BatikMath</h1>
-      <p style="margin:8px 0 0;">Jelajahi transformasi geometri lewat batik Jlamprang Pekalongan.</p>
-      </div></div>""", unsafe_allow_html=True)
+    hero("BatikMath", "Jelajahi transformasi geometri lewat batik Jlamprang dan Buketan Pekalongan.")
+    kotak = ""
+    for nama, f in FOTO.items():
+        if f is None:
+            st.info(f"Foto {nama} belum ditemukan. Unggah {nama.lower()}.jpg di folder app.py.")
+            continue
+        kotak += (f'<div style="flex:1 1 280px; height:280px; border-radius:20px; border:5px solid {MALAM}; '
+                  f'background:{latar(f)} center/cover; display:flex; align-items:flex-end;">'
+                  f'<span style="background:{NILA}; color:white; padding:6px 18px; margin:12px; '
+                  f'border-radius:20px;">{nama}</span></div>')
+    st.markdown(f'<div style="display:flex; flex-wrap:wrap; gap:14px; margin-bottom:18px;">{kotak}</div>',
+                unsafe_allow_html=True)
 
 
 # ---------- Login ----------
@@ -225,11 +237,14 @@ if menu == "Galeri motif":
     st.caption("Gambar di atas adalah ilustrasi sederhana, bukan motif asli.")
     st.write("Amati: bagian mana yang berulang? Adakah yang tampak digeser, dicerminkan, "
              "diputar, atau diperbesar?")
-    if FOTO.exists():
-        st.subheader("Batik Jlamprang")
-        st.image(str(FOTO))
-        st.write("Perhatikan satu lingkaran: berapa sumbu cerminnya? Diputar berapa derajat "
-                 "agar tampak sama? Bagaimana lingkaran lain diperoleh dengan menggeser?")
+    tanya = {"Jlamprang": "Berapa sumbu cermin satu lingkaran? Diputar berapa derajat agar tampak sama?",
+             "Buketan": "Adakah rangkaian bunga yang tampak digeser berulang? Apakah satu buket simetris?"}
+    for kol, (nama, f) in zip(st.columns(2), FOTO.items()):
+        if f:
+            with kol:
+                st.subheader(f"Batik {nama}")
+                st.image(str(f))
+                st.write(tanya[nama])
     st.subheader("Rancang kain batikmu")
     a, b, c = st.columns(3)
     pilih_motif = a.radio("Motif dasar", ["Jlamprang", "Buketan"], horizontal=True)
