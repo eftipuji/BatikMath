@@ -1,0 +1,324 @@
+"""BatikMath: transformasi geometri berbasis motif batik Pekalongan.
+Jalankan: streamlit run app.py
+"""
+import os
+import sqlite3
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+import streamlit as st
+from matplotlib.figure import Figure
+
+st.set_page_config(page_title="BatikMath", page_icon="🌸", layout="wide")
+
+NILA, SOGA, DAUN, MALAM = "#1F3A68", "#A4521F", "#2F6B57", "#E9B44C"
+DB = "batikmath.db"
+
+st.markdown(f"""<style>
+h1, h2, h3 {{ font-family: Georgia, serif; }}
+.kawung {{ height: 14px; margin-bottom: 8px;
+  background: radial-gradient(circle, {MALAM} 35%, {NILA} 40%) 0 0/22px 14px; }}
+</style><div class="kawung"></div>""", unsafe_allow_html=True)
+
+
+# ---------- Penyimpanan ----------
+def jalankan(sql, data=()):
+    con = sqlite3.connect(DB, timeout=10)
+    try:
+        with con:
+            return con.execute(sql, data).fetchall()
+    finally:
+        con.close()
+
+
+jalankan("""CREATE TABLE IF NOT EXISTS jawaban(waktu TEXT, kode TEXT, kelas TEXT,
+    kelompok TEXT, soal INTEGER, modul TEXT, pilihan TEXT, benar INTEGER, catatan TEXT)""")
+jalankan("""CREATE TABLE IF NOT EXISTS refleksi(waktu TEXT, kode TEXT, kelas TEXT, isi TEXT)""")
+
+
+# ---------- Motif (ilustrasi sederhana, ganti dengan digitalisasi asli) ----------
+def putar(p, derajat, pusat=(0, 0)):
+    t = np.radians(derajat)
+    R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+    return (p - pusat) @ R.T + pusat
+
+
+def kelopak(panjang, lebar):
+    t = np.linspace(0, 2 * np.pi, 40)
+    return np.c_[panjang / 2 * (1 - np.cos(t)), lebar / 2 * np.sin(t)]
+
+
+def motif(nama):
+    """Daftar (poligon, warna) berpusat di (0, 0)."""
+    if nama == "Jlamprang":
+        bentuk = [(putar(kelopak(3, 1.2), a), NILA) for a in range(0, 360, 90)]
+        bentuk += [(putar(kelopak(2, .7), a), SOGA) for a in range(45, 360, 90)]
+    else:  # Buketan: sengaja tidak simetris agar pencerminan dan rotasi terlihat
+        bentuk = [(putar(kelopak(1.5, .8), a) + (.5, 1), SOGA) for a in range(0, 360, 60)]
+        bentuk += [(np.array([[-1.6, -3], [-1.3, -3], [.6, .8], [.35, .9]]), DAUN),
+                   (putar(kelopak(1.8, .8), 165) + (-.5, -1.2), DAUN),
+                   (putar(kelopak(1.3, .6), 10) + (-.6, -1.4), DAUN)]
+    bulat = np.linspace(0, 2 * np.pi, 30)
+    tengah = (0, 0) if nama == "Jlamprang" else (.5, 1)
+    bentuk.append((np.c_[.45 * np.cos(bulat), .45 * np.sin(bulat)] + tengah, MALAM))
+    return bentuk
+
+
+def gambar(asal, hasil=None, batas=10, garis=None, pusat=None):
+    fig = Figure(figsize=(6, 6))
+    ax = fig.subplots()
+    for p, w in asal:
+        ax.fill(*p.T, color=w, alpha=.9 if hasil is None else .3)
+    for p, w in hasil or []:
+        ax.fill(*p.T, facecolor=w, edgecolor="black", linewidth=.8)
+    if garis:
+        ax.axline(garis[0], garis[1], color="crimson", linestyle="--")
+    if pusat:
+        ax.plot(*pusat, "x", color="crimson", markersize=10, markeredgewidth=3)
+    ax.set(xlim=(-batas, batas), ylim=(-batas, batas), aspect="equal")
+    ax.axhline(0, color="gray", lw=.8)
+    ax.axvline(0, color="gray", lw=.8)
+    ax.grid(alpha=.25)
+    return fig
+
+
+# ---------- Bank soal: (modul, soal, jawaban, {pengecoh: umpan balik}, petunjuk benar) ----------
+SOAL = [
+    ("Translasi", "Titik A(2, 3) ditranslasikan oleh (4, -1). Koordinat bayangannya?", "(6, 2)",
+     {"(-2, 4)": "Translasi menjumlahkan vektor, bukan mengurangkan.",
+      "(6, 4)": "Perhatikan tanda negatif pada komponen y.",
+      "(1, 7)": "Komponen x dan y vektor tertukar."}, "(2+4, 3-1)."),
+    ("Refleksi", "Titik (3, 5) dicerminkan terhadap sumbu X. Bayangannya?", "(3, -5)",
+     {"(-3, 5)": "Itu pencerminan terhadap sumbu Y.",
+      "(5, 3)": "Itu pencerminan terhadap garis y = x.",
+      "(-3, -5)": "Itu rotasi 180°."}, "Terhadap sumbu X, hanya tanda y yang berubah."),
+    ("Refleksi", "Titik (4, -2) dicerminkan terhadap garis y = x. Bayangannya?", "(-2, 4)",
+     {"(4, 2)": "Itu pencerminan terhadap sumbu X.",
+      "(-4, -2)": "Itu pencerminan terhadap sumbu Y.",
+      "(2, -4)": "Itu pencerminan terhadap garis y = -x."}, "Pada y = x, nilai x dan y bertukar."),
+    ("Rotasi", "Titik (3, 1) diputar 90° berlawanan jarum jam dengan pusat O. Bayangannya?", "(-1, 3)",
+     {"(1, -3)": "Arah rotasimu searah jarum jam.",
+      "(-3, -1)": "Itu rotasi 180°.",
+      "(1, 3)": "Setelah bertukar, ada satu tanda yang harus berubah."}, "(x, y) menjadi (-y, x)."),
+    ("Rotasi", "Titik (3, 2) diputar 180° dengan pusat (1, 1). Bayangannya?", "(-1, 0)",
+     {"(-3, -2)": "Kamu memakai pusat O, padahal pusatnya (1, 1).",
+      "(-2, -1)": "Jangan lupa menambahkan kembali koordinat pusat.",
+      "(1, 0)": "Hitung ulang selisih titik terhadap pusat."}, "Selisih (2, 1) dibalik, lalu ditambah pusat."),
+    ("Dilatasi", "Titik (2, -1) didilatasi dengan pusat O dan k = 3. Bayangannya?", "(6, -3)",
+     {"(5, 2)": "Dilatasi mengalikan, bukan menambahkan k.",
+      "(6, -1)": "Faktor skala berlaku untuk x dan y.",
+      "(-6, 3)": "Tanda berbalik hanya jika k negatif."}, "Kedua koordinat dikali 3."),
+    ("Dilatasi", "Persegi bersisi 10 cm diperbesar dengan k = 2. Luas barunya?", "400 cm²",
+     {"200 cm²": "Luas berubah k² kali, bukan k kali.",
+      "100 cm²": "Itu luas sebelum diperbesar.",
+      "40 cm²": "40 adalah keliling awal, bukan luas baru."}, "Luas = 100 × 2² = 400."),
+    ("Dilatasi", "Kain 2 m² memerlukan 0,3 kg malam. Jika pola dan kain diperbesar dengan k = 1,5, "
+     "kebutuhan malam menjadi?", "0,675 kg",
+     {"0,45 kg": "Kebutuhan bahan mengikuti luas (k²), bukan panjang (k).",
+      "0,3 kg": "Luas kain berubah, jadi kebutuhan malam juga berubah.",
+      "0,9 kg": "Faktor luasnya 1,5² = 2,25, bukan 3."}, "0,3 × 2,25 = 0,675."),
+]
+
+REMEDIAL = {
+    "Translasi": "Geser ubin motif pada kertas berpetak; tulis vektor tiap pergeseran.",
+    "Refleksi": "Lipat kertas jiplakan motif pada sumbu cermin, lalu bandingkan koordinatnya.",
+    "Rotasi": "Putar jiplakan dengan jarum di titik pusat; bandingkan arah dan pusat berbeda.",
+    "Dilatasi": "Hitung petak pada persegi k = 1, 2, 3 untuk membandingkan panjang dan luas.",
+}
+
+# ---------- Identitas dan navigasi ----------
+with st.sidebar:
+    st.title("BatikMath")
+    menu = st.radio("Alur belajar", ["Galeri motif", "Laboratorium transformasi",
+                    "Simulasi produksi", "Latihan", "Dasbor guru"])
+    st.divider()
+    kode = st.text_input("Kode siswa (tanpa nama)", placeholder="contoh: S07").strip().upper()
+    kelas = st.selectbox("Kelas", ["IX A", "IX B", "IX C", "IX D"])
+    kelompok = st.selectbox("Kelompok", [str(i) for i in range(1, 11)])
+
+# ---------- Galeri ----------
+if menu == "Galeri motif":
+    st.title("Temukan matematika di batik Pekalongan")
+    for kol, nama in zip(st.columns(2), ["Jlamprang", "Buketan"]):
+        with kol:
+            st.subheader(nama)
+            st.pyplot(gambar(motif(nama), batas=4))
+    st.caption("Gambar di atas adalah ilustrasi sederhana, bukan motif asli.")
+    st.write("Amati: bagian mana yang berulang? Adakah yang tampak digeser, dicerminkan, "
+             "diputar, atau diperbesar?")
+    foto = st.file_uploader("Unggah foto batik untuk diamati", type=["jpg", "jpeg", "png"])
+    if foto:
+        st.image(foto, width=500)
+
+# ---------- Laboratorium ----------
+elif menu == "Laboratorium transformasi":
+    st.title("Laboratorium transformasi")
+    panel, kanvas = st.columns([1, 2])
+    with panel:
+        nama = st.radio("Motif", ["Buketan", "Jlamprang"], horizontal=True)
+        jenis = st.selectbox("Transformasi", list(REMEDIAL))
+        x = st.slider("Posisi awal x", -5, 5, 3)
+        y = st.slider("Posisi awal y", -5, 5, 3)
+        garis = pusat = None
+        titik = np.array([[x, y]], dtype=float)
+        if jenis == "Translasi":
+            a = st.slider("Geser a (arah x)", -8, 8, -5)
+            b = st.slider("Geser b (arah y)", -8, 8, -4)
+            T = lambda p: p + (a, b)
+            rumus = rf"(x,y)\rightarrow(x+({a}),\;y+({b}))"
+        elif jenis == "Refleksi":
+            cermin = st.selectbox("Cermin", ["Sumbu X", "Sumbu Y", "y = x", "y = -x", "x = h", "y = k"])
+            h = st.slider("Nilai h atau k", -5, 5, 1) if cermin in ("x = h", "y = k") else 0
+            T, garis, rumus = {
+                "Sumbu X": (lambda p: p * (1, -1), ((0, 0), (1, 0)), r"(x,-y)"),
+                "Sumbu Y": (lambda p: p * (-1, 1), ((0, 0), (0, 1)), r"(-x,y)"),
+                "y = x": (lambda p: p[:, ::-1], ((0, 0), (1, 1)), r"(y,x)"),
+                "y = -x": (lambda p: -p[:, ::-1], ((0, 0), (1, -1)), r"(-y,-x)"),
+                "x = h": (lambda p: p * (-1, 1) + (2 * h, 0), ((h, 0), (h, 1)), rf"(2({h})-x,\;y)"),
+                "y = k": (lambda p: p * (1, -1) + (0, 2 * h), ((0, h), (1, h)), rf"(x,\;2({h})-y)"),
+            }[cermin]
+            rumus = r"(x,y)\rightarrow" + rumus
+        else:
+            px = st.slider("Pusat x", -5, 5, 0)
+            py = st.slider("Pusat y", -5, 5, 0)
+            pusat = (px, py)
+            if jenis == "Rotasi":
+                sudut = st.slider("Sudut (positif = berlawanan jarum jam)", -360, 360, 90, 15)
+                T = lambda p: putar(p, sudut, pusat)
+                rumus = rf"R\,[({px},{py}),\;{sudut}^\circ]"
+            else:
+                k = st.slider("Faktor skala k", 0.25, 3.0, 2.0, 0.25)
+                T = lambda p: (p - pusat) * k + pusat
+                rumus = rf"(x,y)\rightarrow({px}+{k}(x-({px})),\;{py}+{k}(y-({py})))"
+    asal = [(p * .6 + (x, y), w) for p, w in motif(nama)]
+    hasil = [(T(p), w) for p, w in asal]
+    with kanvas:
+        semua = np.abs(np.vstack([p for p, _ in asal + hasil])).max()
+        st.pyplot(gambar(asal, hasil, max(10, np.ceil(semua) + 1), garis, pusat))
+        st.caption("Pudar: bangun awal. Bergaris tepi: bayangan.")
+    st.latex(rumus)
+    bx, by = np.round(T(titik)[0], 2) + 0
+    st.info(f"Titik acuan ({x}, {y}) berpindah ke ({bx:g}, {by:g}).")
+    if jenis == "Dilatasi":
+        st.info(f"Panjang menjadi {k:g} kali, luas menjadi {k * k:g} kali.")
+
+# ---------- Simulasi produksi ----------
+elif menu == "Simulasi produksi":
+    st.title("Simulasi produksi batik")
+    st.warning("Angka awal hanya contoh. Ganti dengan data perajin yang sudah disetujui.")
+    a, b = st.columns(2)
+    with a:
+        p = st.number_input("Panjang kain awal (m)", 0.5, 10.0, 2.0, 0.1)
+        l = st.number_input("Lebar kain awal (m)", 0.5, 3.0, 1.1, 0.05)
+        k = st.slider("Faktor skala pola dan kain (k)", 0.5, 3.0, 1.5, 0.1)
+        n = st.number_input("Jumlah lembar", 1, 500, 10)
+    with b:
+        harga_kain = st.number_input("Harga kain per m² (Rp)", 0, value=25000, step=1000)
+        malam = st.number_input("Malam per m² (kg)", 0.0, value=0.15, step=0.01)
+        harga_malam = st.number_input("Harga malam per kg (Rp)", 0, value=40000, step=1000)
+        warna = st.number_input("Pewarna per m² (gram)", 0.0, value=10.0, step=1.0)
+        harga_warna = st.number_input("Harga pewarna per gram (Rp)", 0, value=500, step=50)
+    st.subheader("Perkirakan dulu, baru periksa")
+    tebak = st.number_input("Menurutmu, luas tiap lembar setelah diperbesar (m²)?", 0.0, step=0.1)
+    if st.toggle("Tampilkan hasil hitungan"):
+        L0 = p * l
+        L1 = L0 * k * k
+        st.write(f"Luas awal {L0:.2f} m². Luas baru = {L0:.2f} × {k:g}² = **{L1:.2f} m²**.")
+        if abs(tebak - L1) <= .05:
+            st.success("Perkiraanmu tepat.")
+        else:
+            st.info("Perkiraanmu berbeda. Ingat, panjang dan lebar sama-sama dikali k.")
+
+        def biaya(luas):
+            return n * luas * np.array([harga_kain, malam * harga_malam, warna * harga_warna])
+
+        tabel = pd.DataFrame({"Bahan": ["Kain", "Malam", "Pewarna"],
+                              "Awal (Rp)": biaya(L0).round(), "Diperbesar (Rp)": biaya(L1).round()})
+        st.dataframe(tabel, hide_index=True)
+        st.metric("Total biaya bahan setelah diperbesar", f"Rp{biaya(L1).sum():,.0f}".replace(",", "."))
+
+# ---------- Latihan ----------
+elif menu == "Latihan":
+    st.title("Latihan berumpan balik")
+    if not kode:
+        st.info("Isi kode siswa di panel samping untuk mulai.")
+        st.stop()
+    for i, (modul, tanya, benar, salah, alasan) in enumerate(SOAL):
+        opsi = [benar, *salah]
+        opsi = opsi[i % 4:] + opsi[:i % 4]  # posisi jawaban benar bervariasi
+        with st.form(f"soal{i}"):
+            st.markdown(f"**{i + 1}. {modul}.** {tanya}")
+            pilih = st.radio("Jawaban", opsi, index=None, key=f"{kode}{kelas}{i}")
+            if st.form_submit_button("Periksa jawaban"):
+                if pilih is None:
+                    st.warning("Pilih satu jawaban dulu.")
+                else:
+                    ok = pilih == benar
+                    catatan = "" if ok else salah[pilih]
+                    jalankan("INSERT INTO jawaban VALUES (?,?,?,?,?,?,?,?,?)",
+                             (datetime.now().isoformat(), kode, kelas, kelompok, i + 1,
+                              modul, pilih, int(ok), catatan))
+                    if ok:
+                        st.success(f"Benar. {alasan}")
+                    else:
+                        st.error(f"Belum tepat. {catatan}")
+    st.subheader("Refleksi")
+    isi = st.text_area("Transformasi apa yang paling sulit? Mengapa?")
+    if st.button("Simpan refleksi") and isi.strip():
+        jalankan("INSERT INTO refleksi VALUES (?,?,?,?)",
+                 (datetime.now().isoformat(), kode, kelas, isi.strip()))
+        st.success("Refleksi tersimpan.")
+
+# ---------- Dasbor guru ----------
+else:
+    st.title("Dasbor guru")
+    try:
+        sandi = st.secrets["SANDI_GURU"]
+    except Exception:
+        sandi = os.getenv("SANDI_GURU")
+    if not sandi:
+        st.error("Sandi guru belum diatur. Tambahkan SANDI_GURU di .streamlit/secrets.toml.")
+        st.stop()
+    if st.text_input("Sandi guru", type="password") != sandi:
+        st.stop()
+
+    con = sqlite3.connect(DB)
+    data = pd.read_sql("SELECT * FROM jawaban ORDER BY waktu", con)
+    ref = pd.read_sql("SELECT * FROM refleksi ORDER BY waktu", con)
+    con.close()
+    data = data[data.kelas == kelas]
+    st.caption(f"Menampilkan kelas {kelas} (ubah di panel samping).")
+    if data.empty:
+        st.info("Belum ada jawaban untuk kelas ini.")
+        st.stop()
+
+    # Diagnosis memakai percobaan pertama tiap siswa pada tiap soal
+    awal = data.drop_duplicates(["kode", "soal"])
+    a, b, c = st.columns(3)
+    a.metric("Siswa", awal.kode.nunique())
+    b.metric("Benar pada percobaan pertama", f"{awal.benar.mean():.0%}")
+    c.metric("Jawaban terekam", len(data))
+
+    per_modul = awal.groupby("modul").benar.mean() * 100
+    st.subheader("Persentase benar per modul")
+    st.bar_chart(per_modul, color=NILA)
+    st.subheader("Persentase benar per kelompok")
+    st.dataframe((awal.pivot_table(index="kelompok", columns="modul", values="benar") * 100).round())
+
+    st.subheader("Kesalahan yang sering muncul")
+    keliru = awal[awal.benar == 0]
+    st.dataframe(keliru.groupby(["modul", "catatan"]).kode.nunique().rename("jumlah siswa")
+                 .sort_values(ascending=False).reset_index(), hide_index=True)
+
+    st.subheader("Saran remedial")
+    lemah = per_modul[per_modul < 70].sort_values()
+    for modul, nilai in lemah.items():
+        st.warning(f"{modul} ({nilai:.0f}% benar): {REMEDIAL[modul]}")
+    if lemah.empty:
+        st.success("Semua modul yang dikerjakan sudah mencapai 70% atau lebih.")
+
+    with st.expander("Refleksi siswa"):
+        st.dataframe(ref[ref.kelas == kelas][["kode", "isi"]], hide_index=True)
+    st.download_button("Unduh data kelas (CSV)", data.to_csv(index=False),
+                       f"batikmath_{kelas}.csv", "text/csv")
