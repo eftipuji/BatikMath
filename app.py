@@ -174,7 +174,7 @@ def halaman_awal():
         f'<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:16px;">'
         f'<div style="background:rgba(31,58,104,.9); color:white; text-align:center; padding:18px 28px; border-radius:20px;">'
         f'<h1 style="color:white; margin:0; padding:0;">BatikMath</h1>'
-        f'<p style="margin:8px 0 0;">Transformasi geometri lewat batik Jlamprang dan Buketan Pekalongan</p>'
+        f'<p style="margin:8px 0 0;">Transformasi geometri berbasis motif batik Jlamprang dan Buketan Pekalongan</p>'
         f'</div></div></div>', unsafe_allow_html=True)
 
 
