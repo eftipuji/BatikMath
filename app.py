@@ -1,6 +1,7 @@
 """BatikMath: transformasi geometri berbasis motif batik Pekalongan.
 Jalankan: streamlit run app.py
 """
+import hmac
 import os
 import sqlite3
 from datetime import datetime
@@ -13,7 +14,7 @@ from matplotlib.figure import Figure
 st.set_page_config(page_title="BatikMath", page_icon="🌸", layout="wide")
 
 NILA, SOGA, DAUN, MALAM = "#1F3A68", "#A4521F", "#2F6B57", "#E9B44C"
-DB = "batikmath.db"
+DB = "batikmath_v2.db"
 
 st.markdown(f"""<style>
 h1, h2, h3 {{ font-family: Georgia, serif; }}
@@ -33,8 +34,8 @@ def jalankan(sql, data=()):
 
 
 jalankan("""CREATE TABLE IF NOT EXISTS jawaban(waktu TEXT, kode TEXT, kelas TEXT,
-    kelompok TEXT, soal INTEGER, modul TEXT, pilihan TEXT, benar INTEGER, catatan TEXT)""")
-jalankan("""CREATE TABLE IF NOT EXISTS refleksi(waktu TEXT, kode TEXT, kelas TEXT, isi TEXT)""")
+    nama TEXT, soal INTEGER, modul TEXT, pilihan TEXT, benar INTEGER, catatan TEXT)""")
+jalankan("""CREATE TABLE IF NOT EXISTS refleksi(waktu TEXT, nama TEXT, kode TEXT, kelas TEXT, isi TEXT)""")
 
 
 # ---------- Motif (ilustrasi sederhana, ganti dengan digitalisasi asli) ----------
@@ -127,15 +128,62 @@ REMEDIAL = {
     "Dilatasi": "Hitung petak pada persegi k = 1, 2, 3 untuk membandingkan panjang dan luas.",
 }
 
-# ---------- Identitas dan navigasi ----------
+# ---------- Login ----------
+KELAS = ["IX A", "IX B", "IX C", "IX D"]
+
+
+def sandi_guru():
+    try:
+        return st.secrets["SANDI_GURU"]
+    except Exception:
+        return os.getenv("SANDI_GURU")
+
+
+if "peran" not in st.session_state:
+    st.title("BatikMath")
+    st.write("Belajar transformasi geometri dari motif batik Pekalongan.")
+    tab_siswa, tab_guru = st.tabs(["Masuk sebagai siswa", "Masuk sebagai guru"])
+    with tab_siswa, st.form("login_siswa"):
+        nama_in = st.text_input("Nama")
+        kelas_in = st.selectbox("Kelas", KELAS)
+        kode_in = st.text_input("Kode", placeholder="contoh: S07")
+        if st.form_submit_button("Masuk"):
+            if nama_in.strip() and kode_in.strip():
+                st.session_state.update(peran="siswa", kode=kode_in.strip().upper(),
+                                        kelas=kelas_in,
+                                        nama=" ".join(nama_in.split()).title())
+                st.rerun()
+            st.warning("Isi nama dan kode dulu.")
+    with tab_guru, st.form("login_guru"):
+        isian = st.text_input("Sandi guru", type="password")
+        if st.form_submit_button("Masuk"):
+            sandi = sandi_guru()
+            if not sandi:
+                st.error("Login guru belum diaktifkan. Hubungi pengelola aplikasi.")
+            elif hmac.compare_digest(isian.encode(), str(sandi).encode()):
+                st.session_state.peran = "guru"
+                st.rerun()
+            else:
+                st.error("Sandi salah.")
+    st.stop()
+
+peran = st.session_state.peran
+kode = st.session_state.get("kode", "")
+kelas = st.session_state.get("kelas", KELAS[0])
+nama = st.session_state.get("nama", "")
+
 with st.sidebar:
     st.title("BatikMath")
-    menu = st.radio("Alur belajar", ["Galeri motif", "Laboratorium transformasi",
-                    "Simulasi produksi", "Latihan", "Dasbor guru"])
-    st.divider()
-    kode = st.text_input("Kode siswa (tanpa nama)", placeholder="contoh: S07").strip().upper()
-    kelas = st.selectbox("Kelas", ["IX A", "IX B", "IX C", "IX D"])
-    kelompok = st.selectbox("Kelompok", [str(i) for i in range(1, 11)])
+    belajar = ["Galeri motif", "Laboratorium transformasi", "Simulasi produksi"]
+    if peran == "siswa":
+        st.write(f"{nama} ({kode}), kelas {kelas}")
+        menu = st.radio("Alur belajar", belajar + ["Latihan"])
+    else:
+        st.write("Masuk sebagai guru")
+        menu = st.radio("Menu guru", ["Dasbor guru"] + belajar)
+    if st.button("Keluar"):
+        st.session_state.clear()
+        st.rerun()
 
 # ---------- Galeri ----------
 if menu == "Galeri motif":
@@ -156,7 +204,7 @@ elif menu == "Laboratorium transformasi":
     st.title("Laboratorium transformasi")
     panel, kanvas = st.columns([1, 2])
     with panel:
-        nama = st.radio("Motif", ["Buketan", "Jlamprang"], horizontal=True)
+        pilihan_motif = st.radio("Motif", ["Buketan", "Jlamprang"], horizontal=True)
         jenis = st.selectbox("Transformasi", list(REMEDIAL))
         x = st.slider("Posisi awal x", -5, 5, 3)
         y = st.slider("Posisi awal y", -5, 5, 3)
@@ -191,7 +239,7 @@ elif menu == "Laboratorium transformasi":
                 k = st.slider("Faktor skala k", 0.25, 3.0, 2.0, 0.25)
                 T = lambda p: (p - pusat) * k + pusat
                 rumus = rf"(x,y)\rightarrow({px}+{k}(x-({px})),\;{py}+{k}(y-({py})))"
-    asal = [(p * .6 + (x, y), w) for p, w in motif(nama)]
+    asal = [(p * .6 + (x, y), w) for p, w in motif(pilihan_motif)]
     hasil = [(T(p), w) for p, w in asal]
     with kanvas:
         semua = np.abs(np.vstack([p for p, _ in asal + hasil])).max()
@@ -241,15 +289,12 @@ elif menu == "Simulasi produksi":
 # ---------- Latihan ----------
 elif menu == "Latihan":
     st.title("Latihan berumpan balik")
-    if not kode:
-        st.info("Isi kode siswa di panel samping untuk mulai.")
-        st.stop()
     for i, (modul, tanya, benar, salah, alasan) in enumerate(SOAL):
         opsi = [benar, *salah]
         opsi = opsi[i % 4:] + opsi[:i % 4]  # posisi jawaban benar bervariasi
         with st.form(f"soal{i}"):
             st.markdown(f"**{i + 1}. {modul}.** {tanya}")
-            pilih = st.radio("Jawaban", opsi, index=None, key=f"{kode}{kelas}{i}")
+            pilih = st.radio("Jawaban", opsi, index=None, key=f"soal_{i}_jawaban")
             if st.form_submit_button("Periksa jawaban"):
                 if pilih is None:
                     st.warning("Pilih satu jawaban dulu.")
@@ -257,7 +302,7 @@ elif menu == "Latihan":
                     ok = pilih == benar
                     catatan = "" if ok else salah[pilih]
                     jalankan("INSERT INTO jawaban VALUES (?,?,?,?,?,?,?,?,?)",
-                             (datetime.now().isoformat(), kode, kelas, kelompok, i + 1,
+                             (datetime.now().isoformat(), kode, kelas, nama, i + 1,
                               modul, pilih, int(ok), catatan))
                     if ok:
                         st.success(f"Benar. {alasan}")
@@ -266,49 +311,39 @@ elif menu == "Latihan":
     st.subheader("Refleksi")
     isi = st.text_area("Transformasi apa yang paling sulit? Mengapa?")
     if st.button("Simpan refleksi") and isi.strip():
-        jalankan("INSERT INTO refleksi VALUES (?,?,?,?)",
-                 (datetime.now().isoformat(), kode, kelas, isi.strip()))
+        jalankan("INSERT INTO refleksi VALUES (?,?,?,?,?)",
+                 (datetime.now().isoformat(), nama, kode, kelas, isi.strip()))
         st.success("Refleksi tersimpan.")
 
 # ---------- Dasbor guru ----------
-else:
+elif peran == "guru":
     st.title("Dasbor guru")
-    try:
-        sandi = st.secrets["SANDI_GURU"]
-    except Exception:
-        sandi = os.getenv("SANDI_GURU")
-    if not sandi:
-        st.error("Sandi guru belum diatur. Tambahkan SANDI_GURU di .streamlit/secrets.toml.")
-        st.stop()
-    if st.text_input("Sandi guru", type="password") != sandi:
-        st.stop()
-
+    kelas = st.selectbox("Kelas", KELAS)
     con = sqlite3.connect(DB)
     data = pd.read_sql("SELECT * FROM jawaban ORDER BY waktu", con)
     ref = pd.read_sql("SELECT * FROM refleksi ORDER BY waktu", con)
     con.close()
     data = data[data.kelas == kelas]
-    st.caption(f"Menampilkan kelas {kelas} (ubah di panel samping).")
     if data.empty:
         st.info("Belum ada jawaban untuk kelas ini.")
         st.stop()
 
     # Diagnosis memakai percobaan pertama tiap siswa pada tiap soal
-    awal = data.drop_duplicates(["kode", "soal"])
+    awal = data.drop_duplicates(["kode", "nama", "soal"])
     a, b, c = st.columns(3)
-    a.metric("Siswa", awal.kode.nunique())
+    a.metric("Siswa", len(awal[["kode", "nama"]].drop_duplicates()))
     b.metric("Benar pada percobaan pertama", f"{awal.benar.mean():.0%}")
     c.metric("Jawaban terekam", len(data))
 
     per_modul = awal.groupby("modul").benar.mean() * 100
     st.subheader("Persentase benar per modul")
     st.bar_chart(per_modul, color=NILA)
-    st.subheader("Persentase benar per kelompok")
-    st.dataframe((awal.pivot_table(index="kelompok", columns="modul", values="benar") * 100).round())
+    st.subheader("Persentase benar per siswa")
+    st.dataframe((awal.pivot_table(index=["nama", "kode"], columns="modul", values="benar") * 100).round())
 
     st.subheader("Kesalahan yang sering muncul")
     keliru = awal[awal.benar == 0]
-    st.dataframe(keliru.groupby(["modul", "catatan"]).kode.nunique().rename("jumlah siswa")
+    st.dataframe(keliru.groupby(["modul", "catatan"]).size().rename("jumlah siswa")
                  .sort_values(ascending=False).reset_index(), hide_index=True)
 
     st.subheader("Saran remedial")
@@ -319,6 +354,6 @@ else:
         st.success("Semua modul yang dikerjakan sudah mencapai 70% atau lebih.")
 
     with st.expander("Refleksi siswa"):
-        st.dataframe(ref[ref.kelas == kelas][["kode", "isi"]], hide_index=True)
+        st.dataframe(ref[ref.kelas == kelas][["nama", "kode", "isi"]], hide_index=True)
     st.download_button("Unduh data kelas (CSV)", data.to_csv(index=False),
                        f"batikmath_{kelas}.csv", "text/csv")
