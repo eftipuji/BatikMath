@@ -1,11 +1,13 @@
 """BatikMath: transformasi geometri berbasis motif batik Pekalongan.
 Jalankan: streamlit run app.py
 """
+import base64
 import hmac
 import os
 import sqlite3
 import time
 from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -140,6 +142,24 @@ REMEDIAL = {
     "Dilatasi": "Hitung petak pada persegi k = 1, 2, 3 untuk membandingkan panjang dan luas.",
 }
 
+# ---------- Foto halaman awal ----------
+FOTO = Path(__file__).parent / "jlamprang.jpg"
+
+
+def halaman_awal():
+    if not FOTO.exists():
+        hero("BatikMath", "Jelajahi transformasi geometri lewat motif batik Pekalongan.")
+        return
+    data = base64.b64encode(FOTO.read_bytes()).decode()
+    st.markdown(f"""<div style="min-height:360px; display:flex; align-items:center; justify-content:center;
+      padding:20px; border-radius:24px; border:6px solid {MALAM}; margin-bottom:18px;
+      background:url(data:image/jpeg;base64,{data}) center/cover;">
+      <div style="background:rgba(31,58,104,.92); color:white; text-align:center; padding:20px 32px;
+      border-radius:20px;"><h1 style="color:white; margin:0; padding:0;">BatikMath</h1>
+      <p style="margin:8px 0 0;">Jelajahi transformasi geometri lewat batik Jlamprang Pekalongan.</p>
+      </div></div>""", unsafe_allow_html=True)
+
+
 # ---------- Login ----------
 KELAS = ["IX A", "IX B", "IX C", "IX D"]
 
@@ -152,7 +172,7 @@ def sandi_guru():
 
 
 if "peran" not in st.session_state:
-    hero("BatikMath", "Jelajahi transformasi geometri lewat motif batik Pekalongan.")
+    halaman_awal()
     tab_siswa, tab_guru = st.tabs(["Masuk sebagai siswa", "Masuk sebagai guru"])
     with tab_siswa, st.form("login_siswa"):
         nama_in = st.text_input("Nama lengkap")
@@ -205,6 +225,11 @@ if menu == "Galeri motif":
     st.caption("Gambar di atas adalah ilustrasi sederhana, bukan motif asli.")
     st.write("Amati: bagian mana yang berulang? Adakah yang tampak digeser, dicerminkan, "
              "diputar, atau diperbesar?")
+    if FOTO.exists():
+        st.subheader("Batik Jlamprang")
+        st.image(str(FOTO))
+        st.write("Perhatikan satu lingkaran: berapa sumbu cerminnya? Diputar berapa derajat "
+                 "agar tampak sama? Bagaimana lingkaran lain diperoleh dengan menggeser?")
     st.subheader("Rancang kain batikmu")
     a, b, c = st.columns(3)
     pilih_motif = a.radio("Motif dasar", ["Jlamprang", "Buketan"], horizontal=True)
