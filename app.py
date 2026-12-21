@@ -158,18 +158,24 @@ def latar(f):
 
 
 def halaman_awal():
-    hero("BatikMath", "Jelajahi transformasi geometri lewat batik Jlamprang dan Buketan Pekalongan.")
-    kotak = ""
+    """Header: foto Jlamprang (kiri) dan Buketan (kanan) dengan judul di atasnya."""
+    ada = [f for f in FOTO.values() if f]
     for nama, f in FOTO.items():
         if f is None:
             st.info(f"Foto {nama} belum ditemukan. Unggah {nama.lower()}.jpg di folder app.py.")
-            continue
-        kotak += (f'<div style="flex:1 1 280px; height:280px; border-radius:20px; border:5px solid {MALAM}; '
-                  f'background:{latar(f)} center/cover; display:flex; align-items:flex-end;">'
-                  f'<span style="background:{NILA}; color:white; padding:6px 18px; margin:12px; '
-                  f'border-radius:20px;">{nama}</span></div>')
-    st.markdown(f'<div style="display:flex; flex-wrap:wrap; gap:14px; margin-bottom:18px;">{kotak}</div>',
-                unsafe_allow_html=True)
+    if not ada:
+        hero("BatikMath", "Jelajahi transformasi geometri lewat batik Pekalongan.")
+        return
+    paruh = "".join(f'<div style="flex:1; background:{latar(f)} center/cover;"></div>' for f in ada)
+    st.markdown(
+        f'<div style="position:relative; height:360px; border:6px solid {MALAM}; border-radius:24px; '
+        f'overflow:hidden; margin-bottom:18px;">'
+        f'<div style="display:flex; height:100%;">{paruh}</div>'
+        f'<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:16px;">'
+        f'<div style="background:rgba(31,58,104,.9); color:white; text-align:center; padding:18px 28px; border-radius:20px;">'
+        f'<h1 style="color:white; margin:0; padding:0;">BatikMath</h1>'
+        f'<p style="margin:8px 0 0;">Transformasi geometri lewat batik Jlamprang dan Buketan Pekalongan</p>'
+        f'</div></div></div>', unsafe_allow_html=True)
 
 
 # ---------- Login ----------
