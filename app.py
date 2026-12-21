@@ -6,7 +6,7 @@ import hmac
 import os
 import sqlite3
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +50,13 @@ def jalankan(sql, data=()):
 jalankan("""CREATE TABLE IF NOT EXISTS jawaban(waktu TEXT, kode TEXT, kelas TEXT,
     nama TEXT, soal INTEGER, modul TEXT, pilihan TEXT, benar INTEGER, catatan TEXT)""")
 jalankan("""CREATE TABLE IF NOT EXISTS refleksi(waktu TEXT, nama TEXT, kode TEXT, kelas TEXT, isi TEXT)""")
+
+
+jalankan("CREATE TABLE IF NOT EXISTS aktivitas(waktu TEXT, nama TEXT, kelas TEXT, menu TEXT)")
+
+
+def sekarang():
+    return datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d %H:%M:%S")
 
 
 # ---------- Motif (ilustrasi sederhana, ganti dengan digitalisasi asli) ----------
@@ -174,7 +181,7 @@ def halaman_awal():
         f'<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:16px;">'
         f'<div style="background:rgba(31,58,104,.9); color:white; text-align:center; padding:18px 28px; border-radius:20px;">'
         f'<h1 style="color:white; margin:0; padding:0;">BatikMath</h1>'
-        f'<p style="margin:8px 0 0;">Transformasi geometri berbasis motif batik Jlamprang dan Buketan Pekalongan</p>'
+        f'<p style="margin:8px 0 0;">Transformasi geometri lewat batik Jlamprang dan Buketan Pekalongan</p>'
         f'</div></div></div>', unsafe_allow_html=True)
 
 
@@ -232,6 +239,11 @@ with st.sidebar:
     if st.button("Keluar"):
         st.session_state.clear()
         st.rerun()
+
+# catat setiap kali siswa berpindah menu
+if peran == "siswa" and st.session_state.get("menu_tercatat") != menu:
+    jalankan("INSERT INTO aktivitas VALUES (?,?,?,?)", (sekarang(), nama, kelas, menu))
+    st.session_state.menu_tercatat = menu
 
 # ---------- Galeri ----------
 if menu == "Galeri motif":
@@ -398,7 +410,7 @@ elif menu == "Latihan":
                     ok = pilih == benar
                     catatan = "" if ok else salah[pilih]
                     jalankan("INSERT INTO jawaban VALUES (?,?,?,?,?,?,?,?,?)",
-                             (datetime.now().isoformat(), kode, kelas, nama, i + 1,
+                             (sekarang(), kode, kelas, nama, i + 1,
                               modul, pilih, int(ok), catatan))
                     if ok:
                         st.success(f"Benar. {alasan}")
@@ -414,7 +426,7 @@ elif menu == "Latihan":
     isi = st.text_area("Transformasi apa yang paling sulit? Mengapa?")
     if st.button("Simpan refleksi") and isi.strip():
         jalankan("INSERT INTO refleksi VALUES (?,?,?,?,?)",
-                 (datetime.now().isoformat(), nama, kode, kelas, isi.strip()))
+                 (sekarang(), nama, kode, kelas, isi.strip()))
         st.success("Refleksi tersimpan.")
 
 # ---------- Dasbor guru ----------
@@ -426,6 +438,36 @@ elif peran == "guru":
     ref = pd.read_sql("SELECT * FROM refleksi ORDER BY waktu", con)
     con.close()
     data = data[data.kelas == kelas]
+    con = sqlite3.connect(DB)
+    akt = pd.read_sql("SELECT * FROM aktivitas WHERE kelas=?", con, params=(kelas,))
+    con.close()
+    st.subheader("Rekap kegiatan siswa")
+    ref_kelas = ref[ref.kelas == kelas]
+    daftar = sorted(set(akt.nama) | set(data.nama) | set(ref_kelas.nama))
+    if daftar:
+        baris = []
+        for siswa in daftar:
+            a_s, j_s = akt[akt.nama == siswa], data[data.nama == siswa]
+            pertama = j_s.drop_duplicates("soal")
+            waktu = pd.concat([a_s.waktu, j_s.waktu, ref_kelas[ref_kelas.nama == siswa].waktu])
+            baris.append({
+                "Nama": siswa,
+                **{m: "✅" if m in set(a_s.menu) else "–" for m in
+                   ["Galeri motif", "Laboratorium transformasi", "Simulasi produksi", "Latihan"]},
+                "Soal dikerjakan": f"{len(pertama)}/{len(SOAL)}",
+                "Soal benar": int(j_s[j_s.benar == 1].soal.nunique()),
+                "Percobaan": len(j_s),
+                "Benar percobaan pertama": f"{pertama.benar.mean():.0%}" if len(pertama) else "–",
+                "Refleksi": int((ref_kelas.nama == siswa).sum()),
+                "Terakhir aktif (WIB)": waktu.max(),
+            })
+        rekap = pd.DataFrame(baris)
+        st.dataframe(rekap, hide_index=True)
+        st.download_button("Unduh rekap (CSV)", rekap.to_csv(index=False).encode("utf-8-sig"),
+                           f"rekap_{kelas}.csv", "text/csv")
+    else:
+        st.info("Belum ada kegiatan siswa di kelas ini.")
+
     if data.empty:
         st.info("Belum ada jawaban untuk kelas ini.")
         st.stop()
