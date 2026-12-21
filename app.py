@@ -4,6 +4,7 @@ Jalankan: streamlit run app.py
 import hmac
 import os
 import sqlite3
+import time
 from datetime import datetime
 
 import numpy as np
@@ -18,9 +19,20 @@ DB = "batikmath_v2.db"
 
 st.markdown(f"""<style>
 h1, h2, h3 {{ font-family: Georgia, serif; }}
-.kawung {{ height: 14px; margin-bottom: 8px;
-  background: radial-gradient(circle, {MALAM} 35%, {NILA} 40%) 0 0/22px 14px; }}
+.kawung {{ height: 18px; margin-bottom: 10px; border-radius: 9px;
+  background: radial-gradient(circle, {MALAM} 35%, {NILA} 40%) 0 0/22px 18px; }}
+.hero {{ padding: 32px 28px; border-radius: 28px 4px 28px 4px; margin-bottom: 18px; color: white;
+  border-bottom: 8px solid {MALAM};
+  background: radial-gradient(circle at 50% 50%, rgba(233,180,76,.3) 0 30%, transparent 32%) 0 0/54px 54px, {NILA}; }}
+.hero h1 {{ color: white; margin: 0; padding: 0; }}
+.hero p {{ margin: 8px 0 0; font-size: 1.1rem; }}
+.stButton button, .stFormSubmitButton button {{ border: 2px solid {MALAM}; border-radius: 20px; }}
+[data-testid="stForm"] {{ border: 2px solid {MALAM}; border-radius: 16px; }}
 </style><div class="kawung"></div>""", unsafe_allow_html=True)
+
+
+def hero(judul, teks):
+    st.markdown(f'<div class="hero"><h1>{judul}</h1><p>{teks}</p></div>', unsafe_allow_html=True)
 
 
 # ---------- Penyimpanan ----------
@@ -140,20 +152,18 @@ def sandi_guru():
 
 
 if "peran" not in st.session_state:
-    st.title("BatikMath")
-    st.write("Belajar transformasi geometri dari motif batik Pekalongan.")
+    hero("BatikMath", "Jelajahi transformasi geometri lewat motif batik Pekalongan.")
     tab_siswa, tab_guru = st.tabs(["Masuk sebagai siswa", "Masuk sebagai guru"])
     with tab_siswa, st.form("login_siswa"):
-        nama_in = st.text_input("Nama")
+        nama_in = st.text_input("Nama lengkap")
         kelas_in = st.selectbox("Kelas", KELAS)
-        kode_in = st.text_input("Kode", placeholder="contoh: S07")
         if st.form_submit_button("Masuk"):
-            if nama_in.strip() and kode_in.strip():
-                st.session_state.update(peran="siswa", kode=kode_in.strip().upper(),
+            if nama_in.strip():
+                st.session_state.update(peran="siswa", kode="",
                                         kelas=kelas_in,
                                         nama=" ".join(nama_in.split()).title())
                 st.rerun()
-            st.warning("Isi nama dan kode dulu.")
+            st.warning("Isi namamu dulu.")
     with tab_guru, st.form("login_guru"):
         isian = st.text_input("Sandi guru", type="password")
         if st.form_submit_button("Masuk"):
@@ -176,7 +186,7 @@ with st.sidebar:
     st.title("BatikMath")
     belajar = ["Galeri motif", "Laboratorium transformasi", "Simulasi produksi"]
     if peran == "siswa":
-        st.write(f"{nama} ({kode}), kelas {kelas}")
+        st.write(f"Halo, **{nama}** (kelas {kelas})")
         menu = st.radio("Alur belajar", belajar + ["Latihan"])
     else:
         st.write("Masuk sebagai guru")
@@ -187,7 +197,7 @@ with st.sidebar:
 
 # ---------- Galeri ----------
 if menu == "Galeri motif":
-    st.title("Temukan matematika di batik Pekalongan")
+    hero("Galeri motif", "Temukan matematika yang tersembunyi di batik.")
     for kol, nama in zip(st.columns(2), ["Jlamprang", "Buketan"]):
         with kol:
             st.subheader(nama)
@@ -195,13 +205,30 @@ if menu == "Galeri motif":
     st.caption("Gambar di atas adalah ilustrasi sederhana, bukan motif asli.")
     st.write("Amati: bagian mana yang berulang? Adakah yang tampak digeser, dicerminkan, "
              "diputar, atau diperbesar?")
+    st.subheader("Rancang kain batikmu")
+    a, b, c = st.columns(3)
+    pilih_motif = a.radio("Motif dasar", ["Jlamprang", "Buketan"], horizontal=True)
+    cara = b.selectbox("Cara mengulang", ["Geser", "Cermin", "Putar"])
+    jumlah = c.slider("Ubin per sisi", 2, 5, 3)
+    ubin = []
+    for i in range(jumlah):
+        for j in range(jumlah):
+            for p, w in motif(pilih_motif):
+                if cara == "Cermin":
+                    p = p * ((-1) ** i, (-1) ** j)
+                elif cara == "Putar":
+                    p = putar(p, 90 * (i + j))
+                ubin.append((p + (7 * i - 3.5 * (jumlah - 1), 7 * j - 3.5 * (jumlah - 1)), w))
+    fig = gambar(ubin, batas=3.5 * jumlah)
+    fig.axes[0].axis("off")
+    st.pyplot(fig)
     foto = st.file_uploader("Unggah foto batik untuk diamati", type=["jpg", "jpeg", "png"])
     if foto:
         st.image(foto, width=500)
 
 # ---------- Laboratorium ----------
 elif menu == "Laboratorium transformasi":
-    st.title("Laboratorium transformasi")
+    hero("Laboratorium transformasi", "Atur, tebak, lalu tekan tombol animasi.")
     panel, kanvas = st.columns([1, 2])
     with panel:
         pilihan_motif = st.radio("Motif", ["Buketan", "Jlamprang"], horizontal=True)
@@ -241,9 +268,24 @@ elif menu == "Laboratorium transformasi":
                 rumus = rf"(x,y)\rightarrow({px}+{k}(x-({px})),\;{py}+{k}(y-({py})))"
     asal = [(p * .6 + (x, y), w) for p, w in motif(pilihan_motif)]
     hasil = [(T(p), w) for p, w in asal]
+    def antara(p, t):
+        if jenis == "Rotasi":
+            return putar(p, sudut * t, pusat)
+        return p + (T(p) - p) * t
+
     with kanvas:
+        animasikan = st.button("▶ Putar animasi")
+        layar = st.empty()
         semua = np.abs(np.vstack([p for p, _ in asal + hasil])).max()
-        st.pyplot(gambar(asal, hasil, max(10, np.ceil(semua) + 1), garis, pusat))
+        if jenis == "Rotasi":  # sisakan ruang untuk lintasan putar
+            semua = max(semua, max(np.linalg.norm(p - pusat, axis=1).max() for p, _ in asal)
+                        + max(map(abs, pusat)))
+        batas = max(10, np.ceil(semua) + 1)
+        if animasikan:
+            for t in np.linspace(0, 1, 15):
+                layar.pyplot(gambar(asal, [(antara(p, t), w) for p, w in asal], batas, garis, pusat))
+                time.sleep(.05)
+        layar.pyplot(gambar(asal, hasil, batas, garis, pusat))
         st.caption("Pudar: bangun awal. Bergaris tepi: bayangan.")
     st.latex(rumus)
     bx, by = np.round(T(titik)[0], 2) + 0
@@ -253,7 +295,7 @@ elif menu == "Laboratorium transformasi":
 
 # ---------- Simulasi produksi ----------
 elif menu == "Simulasi produksi":
-    st.title("Simulasi produksi batik")
+    hero("Simulasi produksi batik", "Jadilah perajin: perbesar pola dan hitung bahannya.")
     st.warning("Angka awal hanya contoh. Ganti dengan data perajin yang sudah disetujui.")
     a, b = st.columns(2)
     with a:
@@ -288,7 +330,15 @@ elif menu == "Simulasi produksi":
 
 # ---------- Latihan ----------
 elif menu == "Latihan":
-    st.title("Latihan berumpan balik")
+    hero("Tantangan batik", "Kumpulkan satu bintang dari setiap soal yang benar.")
+    papan = st.empty()
+
+    def tampilkan_progres():
+        n = jalankan("SELECT COUNT(DISTINCT soal) FROM jawaban WHERE nama=? AND kelas=? AND benar=1",
+                     (nama, kelas))[0][0]
+        with papan.container():
+            st.progress(n / len(SOAL), text=f"{n} dari {len(SOAL)} bintang " + "⭐" * n)
+        return n
     for i, (modul, tanya, benar, salah, alasan) in enumerate(SOAL):
         opsi = [benar, *salah]
         opsi = opsi[i % 4:] + opsi[:i % 4]  # posisi jawaban benar bervariasi
@@ -306,8 +356,14 @@ elif menu == "Latihan":
                               modul, pilih, int(ok), catatan))
                     if ok:
                         st.success(f"Benar. {alasan}")
+                        st.toast("Bintang untukmu!", icon="⭐")
                     else:
                         st.error(f"Belum tepat. {catatan}")
+    if tampilkan_progres() == len(SOAL):
+        st.success("Semua bintang terkumpul. Hebat!")
+        if not st.session_state.get("rayakan"):
+            st.balloons()
+            st.session_state.rayakan = True
     st.subheader("Refleksi")
     isi = st.text_area("Transformasi apa yang paling sulit? Mengapa?")
     if st.button("Simpan refleksi") and isi.strip():
@@ -329,9 +385,9 @@ elif peran == "guru":
         st.stop()
 
     # Diagnosis memakai percobaan pertama tiap siswa pada tiap soal
-    awal = data.drop_duplicates(["kode", "nama", "soal"])
+    awal = data.drop_duplicates(["nama", "soal"])
     a, b, c = st.columns(3)
-    a.metric("Siswa", len(awal[["kode", "nama"]].drop_duplicates()))
+    a.metric("Siswa", len(awal.nama.unique()))
     b.metric("Benar pada percobaan pertama", f"{awal.benar.mean():.0%}")
     c.metric("Jawaban terekam", len(data))
 
@@ -339,7 +395,7 @@ elif peran == "guru":
     st.subheader("Persentase benar per modul")
     st.bar_chart(per_modul, color=NILA)
     st.subheader("Persentase benar per siswa")
-    st.dataframe((awal.pivot_table(index=["nama", "kode"], columns="modul", values="benar") * 100).round())
+    st.dataframe((awal.pivot_table(index="nama", columns="modul", values="benar") * 100).round())
 
     st.subheader("Kesalahan yang sering muncul")
     keliru = awal[awal.benar == 0]
@@ -354,6 +410,6 @@ elif peran == "guru":
         st.success("Semua modul yang dikerjakan sudah mencapai 70% atau lebih.")
 
     with st.expander("Refleksi siswa"):
-        st.dataframe(ref[ref.kelas == kelas][["nama", "kode", "isi"]], hide_index=True)
-    st.download_button("Unduh data kelas (CSV)", data.to_csv(index=False),
+        st.dataframe(ref[ref.kelas == kelas][["nama", "isi"]], hide_index=True)
+    st.download_button("Unduh data kelas (CSV)", data.drop(columns="kode").to_csv(index=False),
                        f"batikmath_{kelas}.csv", "text/csv")
